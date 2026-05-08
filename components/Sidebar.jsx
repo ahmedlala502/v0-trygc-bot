@@ -53,7 +53,7 @@ export default function Sidebar({
   onUseTemplate = () => {},
   sidebarCollapsed = false,
   setSidebarCollapsed = () => {},
-  mounted = true,
+  mounted = false,
 
   // Optional parent callbacks. Add these in the parent if you want folder delete/rename
   // to update persisted state instead of only updating local derived data.

@@ -50,29 +50,37 @@ export default function AIAssistantUI() {
   }, [])
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [collapsed, setCollapsed] = useState(() => {
+  const [collapsed, setCollapsed] = useState({ pinned: true, recent: false, folders: true, templates: true })
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+
+  // Hydrate collapsed state from localStorage after mount
+  useEffect(() => {
     try {
       const raw = localStorage.getItem("sidebar-collapsed")
-      return raw ? JSON.parse(raw) : { pinned: true, recent: false, folders: true, templates: true }
-    } catch {
-      return { pinned: true, recent: false, folders: true, templates: true }
-    }
-  })
+      if (raw) {
+        setCollapsed(JSON.parse(raw))
+      }
+    } catch {}
+  }, [])
+
+  // Persist collapsed state changes
   useEffect(() => {
     try {
       localStorage.setItem("sidebar-collapsed", JSON.stringify(collapsed))
     } catch {}
   }, [collapsed])
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+  // Hydrate sidebarCollapsed state from localStorage after mount
+  useEffect(() => {
     try {
       const saved = localStorage.getItem("sidebar-collapsed-state")
-      return saved ? JSON.parse(saved) : false
-    } catch {
-      return false
-    }
-  })
+      if (saved) {
+        setSidebarCollapsed(JSON.parse(saved))
+      }
+    } catch {}
+  }, [])
 
+  // Persist sidebarCollapsed state changes
   useEffect(() => {
     try {
       localStorage.setItem("sidebar-collapsed-state", JSON.stringify(sidebarCollapsed))
