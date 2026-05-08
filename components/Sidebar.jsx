@@ -49,6 +49,7 @@ export default function Sidebar({
   onUseTemplate = () => {},
   sidebarCollapsed = false,
   setSidebarCollapsed = () => {},
+  mounted = false,
 }) {
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false)
   const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false)
@@ -405,7 +406,7 @@ export default function Sidebar({
                   </button>
                 </SettingsPopover>
                 <div className="ml-auto">
-                  <ThemeToggle theme={theme} setTheme={setTheme} />
+                  {mounted && <ThemeToggle theme={theme} setTheme={setTheme} />}
                 </div>
               </div>
               <div className="mt-2 flex items-center gap-2 rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
