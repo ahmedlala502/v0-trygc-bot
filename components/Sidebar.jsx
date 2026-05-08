@@ -1,5 +1,7 @@
 "use client"
-import { motion, AnimatePresence } from "framer-motion"
+
+import { useMemo, useState } from "react"
+import { AnimatePresence, motion } from "framer-motion"
 import {
   PanelLeftClose,
   PanelLeftOpen,
@@ -22,39 +24,75 @@ import CreateTemplateModal from "./CreateTemplateModal"
 import SearchModal from "./SearchModal"
 import SettingsPopover from "./SettingsPopover"
 import { cls } from "./utils"
-import { useState } from "react"
+
+const EMPTY_ARRAY = []
+const EMPTY_OBJECT = {}
 
 export default function Sidebar({
-  open,
-  onClose,
+  open = false,
+  onClose = () => {},
   theme,
-  setTheme,
+  setTheme = () => {},
   collapsed,
-  setCollapsed,
-  conversations,
-  pinned,
-  recent,
-  folders,
-  folderCounts,
+  setCollapsed = () => {},
+  conversations = EMPTY_ARRAY,
+  pinned = EMPTY_ARRAY,
+  recent = EMPTY_ARRAY,
+  folders = EMPTY_ARRAY,
+  folderCounts = EMPTY_OBJECT,
   selectedId,
-  onSelect,
-  togglePin,
-  query,
-  setQuery,
+  onSelect = () => {},
+  togglePin = () => {},
+  query = "",
+  setQuery = () => {},
   searchRef,
-  createFolder,
-  createNewChat,
-  templates = [],
+  createFolder = () => {},
+  createNewChat = () => {},
+  templates = EMPTY_ARRAY,
   setTemplates = () => {},
   onUseTemplate = () => {},
   sidebarCollapsed = false,
   setSidebarCollapsed = () => {},
-  mounted = false,
+  mounted = true,
+
+  // Optional parent callbacks. Add these in the parent if you want folder delete/rename
+  // to update persisted state instead of only updating local derived data.
+  onUpdateConversations = () => {},
+  onDeleteFolder = () => {},
+  onRenameFolder = () => {},
 }) {
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false)
   const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState(null)
   const [showSearchModal, setShowSearchModal] = useState(false)
+
+  const safeCollapsed = useMemo(
+    () => ({
+      pinned: false,
+      recent: false,
+      folders: false,
+      templates: false,
+      ...(collapsed || {}),
+    }),
+    [collapsed],
+  )
+
+  const safeConversations = Array.isArray(conversations) ? conversations : EMPTY_ARRAY
+  const safePinned = Array.isArray(pinned) ? pinned : EMPTY_ARRAY
+  const safeRecent = Array.isArray(recent) ? recent : EMPTY_ARRAY
+  const safeFolders = Array.isArray(folders) ? folders : EMPTY_ARRAY
+  const safeTemplates = Array.isArray(templates) ? templates : EMPTY_ARRAY
+
+  const updateSectionCollapsed = (key) => {
+    setCollapsed((state = {}) => ({
+      pinned: false,
+      recent: false,
+      folders: false,
+      templates: false,
+      ...state,
+      [key]: !state?.[key],
+    }))
+  }
 
   const handleSearchClick = () => {
     setShowSearchModal(true)
@@ -62,50 +100,75 @@ export default function Sidebar({
 
   const handleNewChatClick = () => {
     createNewChat()
+    onClose()
   }
 
   const handleFoldersClick = () => {
-    // Expand sidebar and open folders section
     setSidebarCollapsed(false)
-    setCollapsed((s) => ({ ...s, folders: false }))
+    setCollapsed((state = {}) => ({ ...state, folders: false }))
   }
 
   const getConversationsByFolder = (folderName) => {
-    return conversations.filter((conv) => conv.folder === folderName)
+    return safeConversations.filter((conversation) => conversation?.folder === folderName)
   }
 
   const handleCreateFolder = (folderName) => {
-    createFolder(folderName)
+    const normalizedName = String(folderName || "").trim()
+    if (!normalizedName) return
+
+    createFolder(normalizedName)
+    setShowCreateFolderModal(false)
   }
 
   const handleDeleteFolder = (folderName) => {
-    const updatedConversations = conversations.map((conv) =>
-      conv.folder === folderName ? { ...conv, folder: null } : conv,
+    const updatedConversations = safeConversations.map((conversation) =>
+      conversation?.folder === folderName ? { ...conversation, folder: null } : conversation,
     )
-    console.log("Delete folder:", folderName, "Updated conversations:", updatedConversations)
+
+    onUpdateConversations(updatedConversations)
+    onDeleteFolder(folderName)
   }
 
   const handleRenameFolder = (oldName, newName) => {
-    const updatedConversations = conversations.map((conv) =>
-      conv.folder === oldName ? { ...conv, folder: newName } : conv,
+    const normalizedName = String(newName || "").trim()
+    if (!oldName || !normalizedName || oldName === normalizedName) return
+
+    const updatedConversations = safeConversations.map((conversation) =>
+      conversation?.folder === oldName ? { ...conversation, folder: normalizedName } : conversation,
     )
-    console.log("Rename folder:", oldName, "to", newName, "Updated conversations:", updatedConversations)
+
+    onUpdateConversations(updatedConversations)
+    onRenameFolder(oldName, normalizedName)
   }
 
   const handleCreateTemplate = (templateData) => {
+    const now = new Date().toISOString()
+
     if (editingTemplate) {
-      const updatedTemplates = templates.map((t) =>
-        t.id === editingTemplate.id ? { ...templateData, id: editingTemplate.id } : t,
+      const updatedTemplates = safeTemplates.map((template) =>
+        template.id === editingTemplate.id
+          ? {
+              ...template,
+              ...templateData,
+              id: editingTemplate.id,
+              updatedAt: now,
+            }
+          : template,
       )
+
       setTemplates(updatedTemplates)
       setEditingTemplate(null)
     } else {
       const newTemplate = {
         ...templateData,
-        id: Date.now().toString(),
+        id: crypto?.randomUUID?.() || `${Date.now()}`,
+        createdAt: now,
+        updatedAt: now,
       }
-      setTemplates([...templates, newTemplate])
+
+      setTemplates([...safeTemplates, newTemplate])
     }
+
     setShowCreateTemplateModal(false)
   }
 
@@ -115,19 +178,26 @@ export default function Sidebar({
   }
 
   const handleRenameTemplate = (templateId, newName) => {
-    const updatedTemplates = templates.map((t) =>
-      t.id === templateId ? { ...t, name: newName, updatedAt: new Date().toISOString() } : t,
+    const normalizedName = String(newName || "").trim()
+    if (!templateId || !normalizedName) return
+
+    const updatedTemplates = safeTemplates.map((template) =>
+      template.id === templateId
+        ? { ...template, name: normalizedName, updatedAt: new Date().toISOString() }
+        : template,
     )
+
     setTemplates(updatedTemplates)
   }
 
   const handleDeleteTemplate = (templateId) => {
-    const updatedTemplates = templates.filter((t) => t.id !== templateId)
-    setTemplates(updatedTemplates)
+    if (!templateId) return
+    setTemplates(safeTemplates.filter((template) => template.id !== templateId))
   }
 
   const handleUseTemplate = (template) => {
     onUseTemplate(template)
+    onClose()
   }
 
   if (sidebarCollapsed) {
@@ -137,13 +207,13 @@ export default function Sidebar({
           initial={{ width: 320 }}
           animate={{ width: 64 }}
           transition={{ type: "spring", stiffness: 260, damping: 28 }}
-          suppressHydrationWarning
           className="z-50 flex h-full shrink-0 flex-col border-r border-zinc-200/60 bg-white dark:border-zinc-800 dark:bg-zinc-900"
         >
           <div className="flex items-center justify-center border-b border-zinc-200/60 px-3 py-3 dark:border-zinc-800">
             <button
+              type="button"
               onClick={() => setSidebarCollapsed(false)}
-              className="rounded-xl p-2 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
+              className="rounded-xl p-2 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
               aria-label="Open sidebar"
               title="Open sidebar"
             >
@@ -153,25 +223,31 @@ export default function Sidebar({
 
           <div className="flex flex-1 flex-col items-center gap-2 pt-4">
             <button
+              type="button"
               onClick={handleNewChatClick}
-              className="rounded-xl p-2.5 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800 transition-colors"
+              className="rounded-xl p-2.5 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
               title="New Chat"
+              aria-label="New Chat"
             >
               <Plus className="h-5 w-5" />
             </button>
 
             <button
+              type="button"
               onClick={handleSearchClick}
-              className="rounded-xl p-2.5 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800 transition-colors"
+              className="rounded-xl p-2.5 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
               title="Search chats"
+              aria-label="Search chats"
             >
               <SearchIcon className="h-5 w-5" />
             </button>
 
             <button
+              type="button"
               onClick={handleFoldersClick}
-              className="rounded-xl p-2.5 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800 transition-colors"
+              className="rounded-xl p-2.5 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
               title="Folders"
+              aria-label="Folders"
             >
               <FolderIcon className="h-5 w-5" />
             </button>
@@ -180,8 +256,10 @@ export default function Sidebar({
           <div className="mt-auto flex flex-col items-center gap-2 pb-4">
             <SettingsPopover>
               <button
-                className="rounded-xl p-2.5 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800 transition-colors"
+                type="button"
+                className="rounded-xl p-2.5 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
                 title="Settings"
+                aria-label="Settings"
               >
                 <Settings className="h-5 w-5" />
               </button>
@@ -192,7 +270,7 @@ export default function Sidebar({
         <SearchModal
           isOpen={showSearchModal}
           onClose={() => setShowSearchModal(false)}
-          conversations={conversations}
+          conversations={safeConversations}
           selectedId={selectedId}
           onSelect={onSelect}
           togglePin={togglePin}
@@ -217,213 +295,224 @@ export default function Sidebar({
         )}
       </AnimatePresence>
 
-  <AnimatePresence>
-  {(open || typeof window !== "undefined") && (
-    <motion.aside
-      key="sidebar"
-      initial={{ x: -340 }}
-      animate={{ x: open ? 0 : 0 }}
-      exit={{ x: -340 }}
-      transition={{ type: "spring", stiffness: 260, damping: 28 }}
-      suppressHydrationWarning
-      className={cls(
-        "z-50 flex h-full w-80 shrink-0 flex-col border-r border-zinc-200/60 bg-white dark:border-zinc-800 dark:bg-zinc-900",
-        "fixed inset-y-0 left-0 md:static md:translate-x-0",
-      )}
-    >
-            <div className="flex items-center gap-2 border-b border-zinc-200/60 px-3 py-3 dark:border-zinc-800">
-              <div className="flex items-center gap-2">
-                <div className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-500 text-white shadow-sm dark:from-zinc-200 dark:to-zinc-300 dark:text-zinc-900">
-                  <Asterisk className="h-4 w-4" />
-                </div>
-                <div className="text-sm font-semibold tracking-tight">AI Assistant</div>
-              </div>
-              <div className="ml-auto flex items-center gap-1">
-                <button
-                  onClick={() => setSidebarCollapsed(true)}
-                  className="hidden md:block rounded-xl p-2 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
-                  aria-label="Close sidebar"
-                  title="Close sidebar"
-                >
-                  <PanelLeftClose className="h-5 w-5" />
-                </button>
-
-                <button
-                  onClick={onClose}
-                  className="md:hidden rounded-xl p-2 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
-                  aria-label="Close sidebar"
-                >
-                  <PanelLeftClose className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="px-3 pt-3">
-              <label htmlFor="search" className="sr-only">
-                Search conversations
-              </label>
-              <div className="relative">
-                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
-                <input
-                  id="search"
-                  ref={searchRef}
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search…"
-                  onClick={() => setShowSearchModal(true)}
-                  onFocus={() => setShowSearchModal(true)}
-                  className="w-full rounded-full border border-zinc-200 bg-white py-2 pl-9 pr-3 text-sm outline-none ring-0 placeholder:text-zinc-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 dark:border-zinc-800 dark:bg-zinc-950/50"
-                />
-              </div>
-            </div>
-
-            <div className="px-3 pt-3">
-              <button
-                onClick={createNewChat}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-white dark:text-zinc-900"
-                title="New Chat (⌘N)"
-              >
-                <Plus className="h-4 w-4" /> Start New Chat
-              </button>
-            </div>
-
-            <nav className="mt-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-4">
-              <SidebarSection
-                icon={<Star className="h-4 w-4" />}
-                title="PINNED CHATS"
-                collapsed={collapsed.pinned}
-                onToggle={() => setCollapsed((s) => ({ ...s, pinned: !s.pinned }))}
-              >
-                {pinned.length === 0 ? (
-                  <div className="select-none rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                    Pin important threads for quick access.
-                  </div>
-                ) : (
-                  pinned.map((c) => (
-                    <ConversationRow
-                      key={c.id}
-                      data={c}
-                      active={c.id === selectedId}
-                      onSelect={() => onSelect(c.id)}
-                      onTogglePin={() => togglePin(c.id)}
-                    />
-                  ))
-                )}
-              </SidebarSection>
-
-              <SidebarSection
-                icon={<Clock className="h-4 w-4" />}
-                title="RECENT"
-                collapsed={collapsed.recent}
-                onToggle={() => setCollapsed((s) => ({ ...s, recent: !s.recent }))}
-              >
-                {recent.length === 0 ? (
-                  <div className="select-none rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                    No conversations yet. Start a new one!
-                  </div>
-                ) : (
-                  recent.map((c) => (
-                    <ConversationRow
-                      key={c.id}
-                      data={c}
-                      active={c.id === selectedId}
-                      onSelect={() => onSelect(c.id)}
-                      onTogglePin={() => togglePin(c.id)}
-                      showMeta
-                    />
-                  ))
-                )}
-              </SidebarSection>
-
-              <SidebarSection
-                icon={<FolderIcon className="h-4 w-4" />}
-                title="FOLDERS"
-                collapsed={collapsed.folders}
-                onToggle={() => setCollapsed((s) => ({ ...s, folders: !s.folders }))}
-              >
-                <div className="-mx-1">
-                  <button
-                    onClick={() => setShowCreateFolderModal(true)}
-                    className="mb-2 inline-flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                  >
-                    <Plus className="h-4 w-4" /> Create folder
-                  </button>
-
-                  {folders.map((f) => (
-                    <FolderRow
-                      key={f.id}
-                      name={f.name}
-                      count={folderCounts[f.name] || 0}
-                      conversations={getConversationsByFolder(f.name)}
-                      selectedId={selectedId}
-                      onSelect={onSelect}
-                      togglePin={togglePin}
-                      onDeleteFolder={handleDeleteFolder}
-                      onRenameFolder={handleRenameFolder}
-                    />
-                  ))}
-                </div>
-              </SidebarSection>
-
-              <SidebarSection
-                icon={<FileText className="h-4 w-4" />}
-                title="TEMPLATES"
-                collapsed={collapsed.templates}
-                onToggle={() => setCollapsed((s) => ({ ...s, templates: !s.templates }))}
-              >
-                <div className="-mx-1">
-                  <button
-                    onClick={() => setShowCreateTemplateModal(true)}
-                    className="mb-2 inline-flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                  >
-                    <Plus className="h-4 w-4" /> Create template
-                  </button>
-
-                  {(Array.isArray(templates) ? templates : []).map((template) => (
-                    <TemplateRow
-                      key={template.id}
-                      template={template}
-                      onUseTemplate={handleUseTemplate}
-                      onEditTemplate={handleEditTemplate}
-                      onRenameTemplate={handleRenameTemplate}
-                      onDeleteTemplate={handleDeleteTemplate}
-                    />
-                  ))}
-
-                  {(!templates || templates.length === 0) && (
-                    <div className="select-none rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                      No templates yet. Create your first prompt template.
-                    </div>
-                  )}
-                </div>
-              </SidebarSection>
-            </nav>
-
-            <div className="mt-auto border-t border-zinc-200/60 px-3 py-3 dark:border-zinc-800">
-              <div className="flex items-center gap-2">
-                <SettingsPopover>
-                  <button className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800">
-                    <Settings className="h-4 w-4" /> Settings
-                  </button>
-                </SettingsPopover>
-                <div className="ml-auto">
-                  {mounted && <ThemeToggle theme={theme} setTheme={setTheme} />}
-                </div>
-              </div>
-              <div className="mt-2 flex items-center gap-2 rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
-                <div className="grid h-8 w-8 place-items-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-white dark:text-zinc-900">
-                  JD
-                </div>
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">John Doe</div>
-                  <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">Pro workspace</div>
-                </div>
-              </div>
-            </div>
-          </motion.aside>
+      <motion.aside
+        key="sidebar"
+        initial={false}
+        className={cls(
+          "z-50 flex h-full w-80 shrink-0 flex-col border-r border-zinc-200/60 bg-white shadow-xl transition-transform duration-300 ease-out dark:border-zinc-800 dark:bg-zinc-900 md:shadow-none",
+          "fixed inset-y-0 left-0 md:static md:translate-x-0",
+          open ? "translate-x-0" : "-translate-x-full md:translate-x-0",
         )}
-      </AnimatePresence>
+      >
+        <div className="flex items-center gap-2 border-b border-zinc-200/60 px-3 py-3 dark:border-zinc-800">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-500 text-white shadow-sm dark:from-zinc-200 dark:to-zinc-300 dark:text-zinc-900">
+              <Asterisk className="h-4 w-4" />
+            </div>
+            <div className="truncate text-sm font-semibold tracking-tight">AI Assistant</div>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              className="hidden rounded-xl p-2 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800 md:block"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+            >
+              <PanelLeftClose className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl p-2 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800 md:hidden"
+              aria-label="Close sidebar"
+              title="Close sidebar"
+            >
+              <PanelLeftClose className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="px-3 pt-3">
+          <label htmlFor="search" className="sr-only">
+            Search conversations
+          </label>
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              id="search"
+              ref={searchRef}
+              type="text"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search…"
+              onClick={() => setShowSearchModal(true)}
+              onFocus={() => setShowSearchModal(true)}
+              className="w-full rounded-full border border-zinc-200 bg-white py-2 pl-9 pr-3 text-sm outline-none ring-0 placeholder:text-zinc-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 dark:border-zinc-800 dark:bg-zinc-950/50"
+            />
+          </div>
+        </div>
+
+        <div className="px-3 pt-3">
+          <button
+            type="button"
+            onClick={handleNewChatClick}
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-white dark:text-zinc-900"
+            title="New Chat"
+          >
+            <Plus className="h-4 w-4" /> Start New Chat
+          </button>
+        </div>
+
+        <nav className="mt-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-4">
+          <SidebarSection
+            icon={<Star className="h-4 w-4" />}
+            title="PINNED CHATS"
+            collapsed={safeCollapsed.pinned}
+            onToggle={() => updateSectionCollapsed("pinned")}
+          >
+            {safePinned.length === 0 ? (
+              <div className="select-none rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                Pin important threads for quick access.
+              </div>
+            ) : (
+              safePinned.map((conversation) => (
+                <ConversationRow
+                  key={conversation.id}
+                  data={conversation}
+                  active={conversation.id === selectedId}
+                  onSelect={() => onSelect(conversation.id)}
+                  onTogglePin={() => togglePin(conversation.id)}
+                />
+              ))
+            )}
+          </SidebarSection>
+
+          <SidebarSection
+            icon={<Clock className="h-4 w-4" />}
+            title="RECENT"
+            collapsed={safeCollapsed.recent}
+            onToggle={() => updateSectionCollapsed("recent")}
+          >
+            {safeRecent.length === 0 ? (
+              <div className="select-none rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                No conversations yet. Start a new one!
+              </div>
+            ) : (
+              safeRecent.map((conversation) => (
+                <ConversationRow
+                  key={conversation.id}
+                  data={conversation}
+                  active={conversation.id === selectedId}
+                  onSelect={() => onSelect(conversation.id)}
+                  onTogglePin={() => togglePin(conversation.id)}
+                  showMeta
+                />
+              ))
+            )}
+          </SidebarSection>
+
+          <SidebarSection
+            icon={<FolderIcon className="h-4 w-4" />}
+            title="FOLDERS"
+            collapsed={safeCollapsed.folders}
+            onToggle={() => updateSectionCollapsed("folders")}
+          >
+            <div className="-mx-1">
+              <button
+                type="button"
+                onClick={() => setShowCreateFolderModal(true)}
+                className="mb-2 inline-flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-zinc-600 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                <Plus className="h-4 w-4" /> Create folder
+              </button>
+
+              {safeFolders.length === 0 ? (
+                <div className="select-none rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                  No folders yet. Create one to organize your chats.
+                </div>
+              ) : (
+                safeFolders.map((folder) => (
+                  <FolderRow
+                    key={folder.id || folder.name}
+                    name={folder.name}
+                    count={folderCounts?.[folder.name] || 0}
+                    conversations={getConversationsByFolder(folder.name)}
+                    selectedId={selectedId}
+                    onSelect={onSelect}
+                    togglePin={togglePin}
+                    onDeleteFolder={handleDeleteFolder}
+                    onRenameFolder={handleRenameFolder}
+                  />
+                ))
+              )}
+            </div>
+          </SidebarSection>
+
+          <SidebarSection
+            icon={<FileText className="h-4 w-4" />}
+            title="TEMPLATES"
+            collapsed={safeCollapsed.templates}
+            onToggle={() => updateSectionCollapsed("templates")}
+          >
+            <div className="-mx-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTemplate(null)
+                  setShowCreateTemplateModal(true)
+                }}
+                className="mb-2 inline-flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-zinc-600 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                <Plus className="h-4 w-4" /> Create template
+              </button>
+
+              {safeTemplates.length === 0 ? (
+                <div className="select-none rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                  No templates yet. Create your first prompt template.
+                </div>
+              ) : (
+                safeTemplates.map((template) => (
+                  <TemplateRow
+                    key={template.id}
+                    template={template}
+                    onUseTemplate={handleUseTemplate}
+                    onEditTemplate={handleEditTemplate}
+                    onRenameTemplate={handleRenameTemplate}
+                    onDeleteTemplate={handleDeleteTemplate}
+                  />
+                ))
+              )}
+            </div>
+          </SidebarSection>
+        </nav>
+
+        <div className="mt-auto border-t border-zinc-200/60 px-3 py-3 dark:border-zinc-800">
+          <div className="flex items-center gap-2">
+            <SettingsPopover>
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-800"
+              >
+                <Settings className="h-4 w-4" /> Settings
+              </button>
+            </SettingsPopover>
+            <div className="ml-auto">{mounted && <ThemeToggle theme={theme} setTheme={setTheme} />}</div>
+          </div>
+
+          <div className="mt-2 flex items-center gap-2 rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-zinc-900 text-xs font-bold text-white dark:bg-white dark:text-zinc-900">
+              JD
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium">John Doe</div>
+              <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">Pro workspace</div>
+            </div>
+          </div>
+        </div>
+      </motion.aside>
 
       <CreateFolderModal
         isOpen={showCreateFolderModal}
@@ -444,7 +533,7 @@ export default function Sidebar({
       <SearchModal
         isOpen={showSearchModal}
         onClose={() => setShowSearchModal(false)}
-        conversations={conversations}
+        conversations={safeConversations}
         selectedId={selectedId}
         onSelect={onSelect}
         togglePin={togglePin}
