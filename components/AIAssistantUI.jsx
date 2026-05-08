@@ -10,13 +10,21 @@ import ThemeToggle from "./ThemeToggle"
 import { INITIAL_CONVERSATIONS, INITIAL_TEMPLATES, INITIAL_FOLDERS } from "./mockData"
 
 export default function AIAssistantUI() {
-  const [theme, setTheme] = useState(() => {
-    const saved = typeof window !== "undefined" && localStorage.getItem("theme")
-    if (saved) return saved
-    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)
-      return "dark"
-    return "light"
-  })
+  const [mounted, setMounted] = useState(false)
+  const [theme, setTheme] = useState("light")
+
+  // Hydrate theme from localStorage/system preference after mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("theme")
+      if (saved) {
+        setTheme(saved)
+      } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        setTheme("dark")
+      }
+    } catch {}
+    setMounted(true)
+  }, [])
 
   useEffect(() => {
     try {
@@ -261,7 +269,7 @@ export default function AIAssistantUI() {
           <GhostIconButton label="More">
             <MoreHorizontal className="h-4 w-4" />
           </GhostIconButton>
-          <ThemeToggle theme={theme} setTheme={setTheme} />
+          {mounted && <ThemeToggle theme={theme} setTheme={setTheme} />}
         </div>
       </div>
 
@@ -291,6 +299,7 @@ export default function AIAssistantUI() {
           templates={templates}
           setTemplates={setTemplates}
           onUseTemplate={handleUseTemplate}
+          mounted={mounted}
         />
 
         <main className="relative flex min-w-0 flex-1 flex-col">
