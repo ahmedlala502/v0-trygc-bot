@@ -137,6 +137,7 @@ export default function Sidebar({
           initial={{ width: 320 }}
           animate={{ width: 64 }}
           transition={{ type: "spring", stiffness: 260, damping: 28 }}
+          suppressHydrationWarning
           className="z-50 flex h-full shrink-0 flex-col border-r border-zinc-200/60 bg-white dark:border-zinc-800 dark:bg-zinc-900"
         >
           <div className="flex items-center justify-center border-b border-zinc-200/60 px-3 py-3 dark:border-zinc-800">
@@ -216,19 +217,20 @@ export default function Sidebar({
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {(open || typeof window !== "undefined") && (
-          <motion.aside
-            key="sidebar"
-            initial={{ x: -340 }}
-            animate={{ x: open ? 0 : 0 }}
-            exit={{ x: -340 }}
-            transition={{ type: "spring", stiffness: 260, damping: 28 }}
-            className={cls(
-              "z-50 flex h-full w-80 shrink-0 flex-col border-r border-zinc-200/60 bg-white dark:border-zinc-800 dark:bg-zinc-900",
-              "fixed inset-y-0 left-0 md:static md:translate-x-0",
-            )}
-          >
+  <AnimatePresence>
+  {(open || typeof window !== "undefined") && (
+    <motion.aside
+      key="sidebar"
+      initial={{ x: -340 }}
+      animate={{ x: open ? 0 : 0 }}
+      exit={{ x: -340 }}
+      transition={{ type: "spring", stiffness: 260, damping: 28 }}
+      suppressHydrationWarning
+      className={cls(
+        "z-50 flex h-full w-80 shrink-0 flex-col border-r border-zinc-200/60 bg-white dark:border-zinc-800 dark:bg-zinc-900",
+        "fixed inset-y-0 left-0 md:static md:translate-x-0",
+      )}
+    >
             <div className="flex items-center gap-2 border-b border-zinc-200/60 px-3 py-3 dark:border-zinc-800">
               <div className="flex items-center gap-2">
                 <div className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-500 text-white shadow-sm dark:from-zinc-200 dark:to-zinc-300 dark:text-zinc-900">
